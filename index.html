@@ -42,6 +42,11 @@ form.send{display:flex;gap:8px;margin-top:10px}
 form.send input{margin:0}
 form.send button{width:auto;margin:0;padding:0 18px}
 .hide{display:none}
+.idrow{display:flex;gap:14px;align-items:center}
+.ph{width:92px;height:92px;border-radius:8px;object-fit:cover;border:2px solid var(--gold);background:#ffffff22;flex:none}
+.idtxt{min-width:0;word-wrap:break-word}
+.btn.light{background:#ffffff26;margin-top:10px;padding:8px 12px;font-weight:normal}
+h2.sub{font-size:16px;margin-top:18px}
 </style>
 </head>
 <body>
@@ -71,15 +76,25 @@ form.send button{width:auto;margin:0;padding:0 18px}
 <div id="app" class="hide">
   <div class="card id">
     <small>PEC IDENTITY CARD · Pashtun Educational Council</small>
-    <h3 id="idName"></h3>
-    <div>Member ID: <span id="idNum"></span></div>
-    <div>Role: <span id="idRole"></span></div>
-    <small id="idMail"></small>
+    <div class="idrow">
+      <img id="idPhoto" class="ph hide" alt="Member photo">
+      <div class="idtxt">
+        <h3 id="idName"></h3>
+        <div id="idTitleRow" class="hide">Title: <span id="idTitle"></span></div>
+        <div>Member ID: <span id="idNum"></span></div>
+        <div>Role: <span id="idRole"></span></div>
+        <small id="idMail"></small>
+      </div>
+    </div>
+    <button class="btn light" id="myPhoto" type="button">Add or change my photo</button>
+    <input type="file" id="file" accept="image/*" class="hide">
   </div>
 
   <div id="admin" class="card hide">
     <h2>Admin panel</h2>
     <div id="pending"></div>
+    <h2 class="sub">Approved members</h2>
+    <div id="people"></div>
   </div>
 
   <div class="card">
@@ -189,6 +204,10 @@ function startApp(){
   $("idNum").textContent=me.memberid||"—";
   $("idRole").textContent=me.role||"member";
   $("idMail").textContent=me.email||"";
+  $("idPhoto").src=me.photo||"";
+  $("idPhoto").classList.toggle("hide",!me.photo);
+  $("idTitle").textContent=me.title||"";
+  $("idTitleRow").classList.toggle("hide",!me.title);
   show("app");
   if(appOn)return; appOn=true;
   $("admin").classList.toggle("hide",me.role!=="admin");
@@ -218,7 +237,49 @@ $("sendForm").onsubmit=async ev=>{
   catch(x){alert(err(x));}
 };
 
+let photoTarget=null;
+function pick(uid){photoTarget=uid;$("file").click();}
+$("myPhoto").onclick=()=>pick(me.uid);
+$("file").onchange=async ev=>{
+  const f=ev.target.files[0]; ev.target.value="";
+  if(!f||!photoTarget)return;
+  try{
+    const data=await shrink(f);
+    await updateDoc(doc(db,"members",photoTarget),{photo:data});
+  }catch(x){alert("Could not save the photo: "+err(x));}
+};
+function shrink(file){return new Promise((res,rej)=>{
+  const img=new Image(), url=URL.createObjectURL(file);
+  img.onload=()=>{
+    const s=Math.min(img.width,img.height), c=document.createElement("canvas");
+    c.width=c.height=240;
+    c.getContext("2d").drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,240,240);
+    URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg",0.75));
+  };
+  img.onerror=()=>rej(new Error("This file is not an image"));
+  img.src=url;
+});}
+
 function adminPanel(){
+  appUnsubs.push(onSnapshot(collection(db,"members"),s=>{
+    const box=$("people"); box.textContent="";
+    s.docs.forEach(d=>{
+      const m=d.data();
+      if((m.status||"approved")!=="approved")return;
+      const row=document.createElement("div"); row.className="row";
+      const info=document.createElement("span"); info.textContent=(m.name||"")+(m.title?" – "+m.title:"");
+      const sm=document.createElement("small"); sm.textContent=(m.memberid||"")+" · "+(m.email||""); info.append(sm);
+      const ph=document.createElement("button"); ph.className="btn small alt"; ph.textContent="Photo"; ph.onclick=()=>pick(d.id);
+      const ti=document.createElement("button"); ti.className="btn small alt"; ti.textContent="Title";
+      ti.onclick=async()=>{
+        const v=prompt("Title for "+(m.name||"this member")+" (for example President). Leave empty to remove:",m.title||"");
+        if(v===null)return;
+        try{await updateDoc(doc(db,"members",d.id),{title:v.trim()});}catch(x){alert(err(x));}
+      };
+      const bt=document.createElement("span"); bt.append(ph,ti);
+      row.append(info,bt); box.append(row);
+    });
+  },e=>{$("people").textContent=err(e);}));
   const q=query(collection(db,"members"),where("status","==","pending"));
   appUnsubs.push(onSnapshot(q,s=>{
     const box=$("pending"); box.textContent="";
